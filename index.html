@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#f7f4ec" />
+    <meta
+      name="description"
+      content="Four little poses, one photo strip, and a way to feel close from anywhere."
+    />
+    <title>other half — a photo booth for two</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="#top" aria-label="other half home">
+        <span class="brand-icon" aria-hidden="true">✳</span>
+        <span>other half</span>
+      </a>
+      <a class="header-link" href="#how-it-works">how it works <span aria-hidden="true">↘</span></a>
+    </header>
+    <p class="room-notice page-width" id="room-notice" role="status" hidden></p>
+
+    <main id="top">
+      <section class="hero page-width" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="eyebrow-star" aria-hidden="true">✳</span> a little photo booth for two</p>
+          <h1 id="hero-title">One song.<br />Two cities<span class="period">.</span></h1>
+          <p class="hero-intro">
+            Four silly poses, one tiny photo strip. Make your half, send an invite, and let your
+            favorite person make theirs from wherever they are.
+          </p>
+          <div class="hero-actions">
+            <button class="button button--dark" id="start-button" type="button">
+              start my half <span aria-hidden="true">♡</span>
+            </button>
+            <a class="text-link" href="#how-it-works">wait, how does it work?</a>
+          </div>
+          <p class="privacy-note"><span aria-hidden="true">⌁</span> private by design · photos stay on this device</p>
+        </div>
+
+        <div class="hero-visual" aria-label="Illustration of a four-picture photo strip">
+          <div class="star star--one" aria-hidden="true">✳</div>
+          <div class="star star--two" aria-hidden="true">✦</div>
+          <div class="photo-strip photo-strip--sample" aria-hidden="true">
+            <div class="sample-photo sample-photo--one"><span>♡</span><small>heart hands</small></div>
+            <div class="sample-photo sample-photo--two"><span>✿</span><small>air kiss</small></div>
+            <div class="sample-photo sample-photo--three"><span>☺</span><small>cheek squish</small></div>
+            <div class="sample-photo sample-photo--four"><span>✌</span><small>see you soon</small></div>
+            <p class="strip-caption">YOU, FROM HERE <span>♡</span></p>
+          </div>
+          <span class="visual-note">your half is waiting <span aria-hidden="true">↗</span></span>
+        </div>
+        <span class="hero-index" aria-hidden="true">01 — 04 / THE LITTLE THINGS</span>
+      </section>
+
+      <section class="how page-width" id="how-it-works" aria-labelledby="how-title">
+        <div class="section-topline"><span>01 / THE PLAN</span><span>easy as one, two, three</span></div>
+        <div class="how-heading">
+          <h2 id="how-title">A tiny ritual<br />for the miles.</h2>
+          <p>Same prompts, different rooms. No perfect lighting or fancy camera needed—just you.</p>
+        </div>
+        <div class="steps-grid">
+          <article class="step-card">
+            <span class="step-number">01</span>
+            <span class="step-illustration step-illustration--camera" aria-hidden="true">▣</span>
+            <h3>Make your half</h3>
+            <p>Follow four little pose prompts. Use your camera or pick photos from your device.</p>
+          </article>
+          <article class="step-card">
+            <span class="step-number">02</span>
+            <span class="step-illustration step-illustration--heart" aria-hidden="true">♡</span>
+            <h3>Send an invite</h3>
+            <p>Share this page with your person so they can make their own half, wherever they are.</p>
+          </article>
+          <article class="step-card">
+            <span class="step-number">03</span>
+            <span class="step-illustration step-illustration--print" aria-hidden="true">▤</span>
+            <h3>Keep the little strip</h3>
+            <p>Download your photo strip and trade halves with each other. A tiny piece of “us.”</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="booth-section" id="booth-section" aria-labelledby="booth-title">
+        <div class="booth page-width">
+          <div class="section-topline section-topline--light"><span>02 / YOUR TURN</span><span>no rush, take your time</span></div>
+          <div class="booth-heading">
+            <div>
+              <p class="eyebrow">your little photo booth</p>
+              <h2 id="booth-title">Let’s make<br />your half.</h2>
+            </div>
+            <p class="booth-aside">Four poses each. One shared strip. <br />Your photos stay private to your invite.</p>
+          </div>
+
+          <div class="capture-layout">
+            <div class="camera-card">
+              <div class="camera-topbar">
+                <span class="live-dot" aria-hidden="true"></span>
+                <span id="camera-label">YOUR CAMERA</span>
+                <button class="camera-switch" id="camera-switch" type="button" aria-label="Switch camera" title="Switch camera">↻</button>
+              </div>
+              <div class="camera-view" id="camera-view">
+                <video id="camera-video" autoplay muted playsinline aria-label="Camera preview"></video>
+                <div class="camera-placeholder" id="camera-placeholder">
+                  <span class="placeholder-icon" aria-hidden="true">♡</span>
+                  <p>Your little corner of the world goes here.</p>
+                  <span>Camera access is only used for your photos.</span>
+                </div>
+                <div class="camera-pose" id="camera-pose">
+                  <span id="pose-number">POSE 01 / 04</span>
+                  <strong id="pose-name">Heart hands</strong>
+                </div>
+                <div class="countdown" id="countdown" aria-live="assertive"></div>
+              </div>
+              <div class="camera-controls">
+                <label class="timer-control" for="timer-select">timer
+                  <select id="timer-select" aria-label="Photo countdown timer">
+                    <option value="0">off</option>
+                    <option value="3">3 sec</option>
+                    <option value="5">5 sec</option>
+                  </select>
+                </label>
+                <button class="capture-button" id="capture-button" type="button" disabled>
+                  <span aria-hidden="true"></span> take this pose
+                </button>
+                <button class="upload-button" id="upload-button" type="button">choose a photo</button>
+                <input id="photo-input" type="file" accept="image/*" hidden />
+              </div>
+              <p class="camera-status" id="camera-status" role="status">Tap “start my half” when you’re ready.</p>
+            </div>
+
+            <aside class="pose-card">
+              <div class="pose-card-heading">
+                <span>YOUR PHOTO STRIP</span>
+                <span id="progress-count">0 / 4</span>
+              </div>
+              <div class="pose-progress" id="pose-progress" aria-live="polite"></div>
+              <div class="pose-tip">
+                <span aria-hidden="true">✳</span>
+                <p id="pose-tip">First up: make a heart with your hands. Your person can mirror you!</p>
+              </div>
+              <label class="name-field" for="your-name"><span>your name <small>(optional)</small></span>
+                <input id="your-name" type="text" maxlength="24" placeholder="a name or nickname" autocomplete="given-name" />
+              </label>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <section class="result-section page-width" id="result-section" aria-labelledby="result-title" hidden>
+        <div class="section-topline"><span>03 / YOUR LITTLE KEEPSAKE</span><span>made by you, just now</span></div>
+        <div class="result-heading">
+          <div>
+            <p class="eyebrow">look what you made</p>
+            <h2 id="result-title">Your half<br />is ready<span class="period">.</span></h2>
+          </div>
+          <p id="result-description">Make a private invite so your person can add their photos to your shared strip.</p>
+        </div>
+        <div class="result-layout">
+          <div class="print-frame">
+            <div class="photo-strip photo-strip--result" id="photo-strip">
+              <div class="strip-legend" id="strip-legend" aria-hidden="true"><span>YOUR HALF</span><span>THEIR HALF</span></div>
+              <div class="strip-photos" id="strip-photos"></div>
+              <p class="strip-caption" id="strip-caption">YOU, FROM HERE <span>♡</span></p>
+            </div>
+          </div>
+          <div class="result-actions">
+            <p class="result-note" id="result-note"><span aria-hidden="true">✳</span> Four poses. One tiny reminder that you’re close.</p>
+            <button class="button button--dark button--wide" id="download-button" type="button">
+              download our strip <span aria-hidden="true">↓</span>
+            </button>
+            <button class="button button--dark button--wide" id="create-shared-button" type="button">
+              create our shared strip <span aria-hidden="true">♡</span>
+            </button>
+            <button class="button button--outline button--wide" id="invite-button" type="button" hidden>
+              copy my private invite <span aria-hidden="true">↗</span>
+            </button>
+            <button class="button button--outline button--wide" id="retry-sync-button" type="button" hidden>
+              retry shared sync <span aria-hidden="true">↻</span>
+            </button>
+            <button class="retake-button" id="retake-button" type="button">start over and retake</button>
+            <p class="share-status" id="share-status" role="status"></p>
+            <p class="share-footnote" id="share-footnote">Your photos stay on this device until you create a shared strip. Then only people with the private invite can view it.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="closing page-width" aria-label="A note about your photos">
+        <p><span aria-hidden="true">♡</span> No accounts. Photos only upload when you create a private shared strip.</p>
+        <a href="#top">back to the top ↑</a>
+      </section>
+    </main>
+
+    <footer class="site-footer"><span>OTHER HALF</span><span>MADE WITH A LITTLE BIT OF LONG-DISTANCE LOVE</span><span>♡</span></footer>
+    <script src="backend-config.js"></script>
+    <script src="script.js"></script>
+  </body>
+</html>
