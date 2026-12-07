@@ -1,8 +1,10 @@
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
+const { Writable } = require("node:stream");
 const { Binary } = require("mongodb");
 const { after, before, test } = require("node:test");
-const { createApp, cleanupExpiredRooms } = require("../server/server");
+const { v2: cloudinary } = require("cloudinary");
+const { createApp, createCloudinaryStorage, cleanupExpiredRooms } = require("../server/server");
 
 const clone = (value) => {
   if (Buffer.isBuffer(value)) return new Binary(Buffer.from(value));
@@ -103,6 +105,58 @@ const makePhotos = (seed) => Array.from({ length: 4 }, (_, index) => {
   const bytes = Buffer.from([0xff, 0xd8, 0xff, seed, index, 0xff, 0xd9]);
   return `data:image/jpeg;base64,${bytes.toString("base64")}`;
 });
+const createCloudinaryStub = () => {
+  const assets = new Map();
+  const uploadedOptions = [];
+  const cloudinaryStub = {
+    url(publicId, options) {
+      assert.equal(options.resource_type, "image");
+      assert.equal(options.type, "private");
+      assert.equal(options.sign_url, true);
+      assert.equal(options.force_version, false);
+      return `https://res.cloudinary.test/private/${encodeURIComponent(publicId)}.jpg?signature=stub`;
+    },
+    uploader: {
+      upload_stream(options, callback) {
+        const chunks = [];
+        uploadedOptions.push({ ...options });
+        return new Writable({
+          write(chunk, encoding, done) {
+            chunks.push(Buffer.from(chunk));
+            done();
+          },
+          final(done) {
+            const bytes = Buffer.concat(chunks);
+            assets.set(options.public_id, bytes);
+            callback(null, { public_id: options.public_id, bytes: bytes.length });
+            done();
+          },
+        });
+      },
+      destroy(publicId, options, callback) {
+        assets.delete(publicId);
+        callback(null, { result: "ok" });
+      },
+    },
+  };
+  const fetchImpl = async (url) => {
+    const encodedId = new URL(url).pathname.split("/").at(-1).slice(0, -4);
+    const photo = assets.get(decodeURIComponent(encodedId));
+    if (!photo) return new Response("Not found", { status: 404 });
+    return new Response(photo, {
+      status: 200,
+      headers: {
+        "Content-Type": "image/jpeg",
+        "Content-Length": String(photo.length),
+      },
+    });
+  };
+  return {
+    assets,
+    uploadedOptions,
+    storage: createCloudinaryStorage(cloudinaryStub, fetchImpl),
+  };
+};
 const jsonRequest = (url, { method = "GET", token, body } = {}) => fetch(url, {
   method,
   headers: {
@@ -207,6 +261,89 @@ test("owner and invitee can make, retrieve, update, and download the paired halv
   assert.equal(storage.assets.size, 8);
 });
 
+test("owner and invitee can poll and download the same complete strip through private Cloudinary storage", async (context) => {
+  const cloudinaryStub = createCloudinaryStub();
+  const testRooms = new MemoryRooms();
+  const app = createApp({
+    rooms: testRooms,
+    storage: cloudinaryStub.storage,
+    origins: ["https://photo.example"],
+    rateLimitMax: 500,
+    logger: { error() {}, info() {} },
+  });
+  const testServer = app.listen(0, "127.0.0.1");
+  context.after(() => new Promise((resolve) => testServer.close(resolve)));
+  await new Promise((resolve) => testServer.once("listening", resolve));
+  const apiUrl = `http://127.0.0.1:${testServer.address().port}/api`;
+  const roomId = randomUUID();
+  const ownerPhotos = makePhotos(7);
+  const partnerPhotos = makePhotos(8);
+  const createResponse = await jsonRequest(`${apiUrl}/rooms`, {
+    method: "POST",
+    body: {
+      roomId,
+      ownerToken: tokens.owner,
+      inviteToken: tokens.partner,
+      photos: ownerPhotos,
+      name: "Riley",
+    },
+  });
+  assert.equal(createResponse.status, 201);
+
+  const ownerInitialStatus = await jsonRequest(`${apiUrl}/rooms/${roomId}/status`, { token: tokens.owner });
+  const initialStatus = await ownerInitialStatus.json();
+  assert.equal(initialStatus.role, "owner");
+  assert.equal(initialStatus.has_first_half, true);
+  assert.equal(initialStatus.has_second_half, false);
+
+  const partnerJoin = await jsonRequest(`${apiUrl}/rooms/${roomId}/status`, { token: tokens.partner });
+  assert.equal(partnerJoin.status, 200);
+  assert.equal((await partnerJoin.json()).role, "partner");
+  const partnerInitialRoom = await jsonRequest(`${apiUrl}/rooms/${roomId}`, { token: tokens.partner });
+  assert.equal((await partnerInitialRoom.json()).has_second_half, false);
+
+  await new Promise((resolve) => setTimeout(resolve, 2));
+  const partnerSave = await jsonRequest(`${apiUrl}/rooms/${roomId}/half`, {
+    method: "PUT",
+    token: tokens.partner,
+    body: { photos: partnerPhotos, name: "Jamie" },
+  });
+  assert.equal(partnerSave.status, 200);
+  const ownerPolledStatus = await jsonRequest(`${apiUrl}/rooms/${roomId}/status`, { token: tokens.owner });
+  const polledStatus = await ownerPolledStatus.json();
+  assert.notEqual(polledStatus.updated_at, initialStatus.updated_at);
+  assert.equal(polledStatus.has_second_half, true);
+
+  const loadCompleteStrip = async (token) => {
+    const roomResponse = await jsonRequest(`${apiUrl}/rooms/${roomId}`, { token });
+    const room = await roomResponse.json();
+    const [first, second] = await Promise.all([
+      jsonRequest(`${apiUrl}/rooms/${roomId}/photos/owner`, { token }),
+      jsonRequest(`${apiUrl}/rooms/${roomId}/photos/partner`, { token }),
+    ]);
+    assert.equal(first.status, 200);
+    assert.equal(second.status, 200);
+    const [firstData, secondData] = await Promise.all([first.json(), second.json()]);
+    return { room, photos: [...firstData.photos, ...secondData.photos] };
+  };
+  const [ownerStrip, partnerStrip] = await Promise.all([
+    loadCompleteStrip(tokens.owner),
+    loadCompleteStrip(tokens.partner),
+  ]);
+  assert.equal(ownerStrip.room.has_first_half, true);
+  assert.equal(ownerStrip.room.has_second_half, true);
+  assert.equal(partnerStrip.room.first_name, "Riley");
+  assert.equal(partnerStrip.room.second_name, "Jamie");
+  assert.equal(ownerStrip.photos.length, 8);
+  assert.deepEqual(ownerStrip.photos, [...ownerPhotos, ...partnerPhotos]);
+  assert.deepEqual(partnerStrip.photos, ownerStrip.photos);
+  assert.equal(cloudinaryStub.assets.size, 8);
+  assert.equal(cloudinaryStub.uploadedOptions.length, 8);
+  assert.ok(cloudinaryStub.uploadedOptions.every((options) =>
+    options.type === "private" && options.resource_type === "image" && options.overwrite === false
+  ));
+});
+
 test("creation rejects invalid room tokens, non-JPEG data, wrong photo counts, and oversized names", async () => {
   const create = (body) => jsonRequest(`${baseUrl}/rooms`, { method: "POST", body });
   const valid = {
@@ -271,4 +408,91 @@ test("rate limiting safely uses the client IP forwarded by Render's single proxy
   assert.equal((await requestFrom("198.51.100.10")).status, 200);
   assert.equal((await requestFrom("198.51.100.11")).status, 200);
   assert.equal((await requestFrom("198.51.100.10")).status, 429);
+});
+
+test("private Cloudinary photo URLs do not contain a false version segment", async () => {
+  const expectedPhoto = Buffer.from([0xff, 0xd8, 0xff, 1, 2, 0xff, 0xd9]);
+  const requests = [];
+  cloudinary.config({
+    cloud_name: "test-cloud",
+    api_key: "test-key",
+    api_secret: "test-secret",
+  });
+  const storage = createCloudinaryStorage(cloudinary, async (url, options) => {
+    requests.push({ url: new URL(url), options });
+    return new Response(expectedPhoto, {
+      status: 200,
+      headers: {
+        "Content-Type": "image/jpeg",
+        "Content-Length": String(expectedPhoto.length),
+      },
+    });
+  });
+
+  const photo = await storage.download("other-half/test-room/owner/1-test-photo");
+  assert.deepEqual(photo, expectedPhoto);
+  assert.equal(requests.length, 1);
+  assert.match(requests[0].url.pathname, /\/image\/private\/s--[^/]+--\/other-half\/test-room\/owner\/1-test-photo\.jpg$/);
+  assert.doesNotMatch(requests[0].url.pathname, /\/vfalse\//);
+  assert.equal(requests[0].options.redirect, "error");
+  assert.equal(requests[0].options.signal.aborted, false);
+});
+
+test("server errors are logged with a safe route and redacted request reference", async (context) => {
+  const logs = [];
+  const failingStorage = new MemoryPhotoStorage();
+  const errorMessage = `Cloudinary request failed at https://api.cloudinary.example/image?api_key=secret token=${tokens.owner}`;
+  const rooms = new MemoryRooms();
+  const app = createApp({
+    rooms,
+    storage: failingStorage,
+    origins: ["https://photo.example"],
+    logger: { error: (...args) => logs.push(args), info() {} },
+  });
+  const errorServer = app.listen(0, "127.0.0.1");
+  context.after(() => new Promise((resolve) => errorServer.close(resolve)));
+  await new Promise((resolve) => errorServer.once("listening", resolve));
+  const roomId = randomUUID();
+  const created = await jsonRequest(`http://127.0.0.1:${errorServer.address().port}/api/rooms`, {
+    method: "POST",
+    body: {
+      roomId,
+      ownerToken: tokens.owner,
+      inviteToken: tokens.partner,
+      photos: makePhotos(6),
+      name: "Riley",
+    },
+  });
+  assert.equal(created.status, 201);
+  failingStorage.download = async () => {
+    throw new Error(errorMessage);
+  };
+  const photoResponse = await fetch(
+    `http://127.0.0.1:${errorServer.address().port}/api/rooms/${roomId}/photos/owner`,
+    {
+      headers: {
+        Authorization: `Bearer ${tokens.owner}`,
+        Origin: "https://photo.example",
+      },
+    },
+  );
+  const body = await photoResponse.json();
+  const requestId = photoResponse.headers.get("X-Request-Id");
+
+  assert.equal(photoResponse.status, 500);
+  assert.match(requestId, /^[0-9a-f-]{36}$/i);
+  assert.equal(photoResponse.headers.get("access-control-expose-headers"), "X-Request-Id");
+  assert.equal(body.request_id, requestId);
+  assert.equal(body.error, "The sharing service is having trouble right now. Please try again.");
+  assert.equal(JSON.stringify(body).includes(tokens.owner), false);
+  assert.equal(logs.length, 1);
+  assert.equal(logs[0][0], "API request failed");
+  assert.equal(logs[0][1].request_id, requestId);
+  assert.equal(logs[0][1].method, "GET");
+  assert.equal(logs[0][1].route, "/api/rooms/:roomId/photos/:role");
+  const serializedLog = JSON.stringify(logs[0][1]);
+  assert.equal(serializedLog.includes(roomId), false);
+  assert.equal(serializedLog.includes(tokens.owner), false);
+  assert.equal(serializedLog.includes("api.cloudinary.example"), false);
+  assert.match(serializedLog, /Cloudinary request failed/);
 });

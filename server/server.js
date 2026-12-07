@@ -10,7 +10,15 @@ const PHOTO_DATA_PATTERN = /^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/;
 const TOKEN_PATTERN = /^[0-9a-f]{64}$/i;
 const ROOM_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ROLE_TO_FIELD = { owner: "ownerPhotos", partner: "partnerPhotos" };
-const EMPTY_LOGGER = { error() {}, info() {} };
+const GENERIC_SERVER_ERROR = "The sharing service is having trouble right now. Please try again.";
+
+const sanitizeErrorMessage = (message) => String(message || "Unknown error")
+  .replace(/https?:\/\/[^\s"'<>]+/gi, "[url]")
+  .replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [redacted]")
+  .replace(/\b(?:[a-f0-9]{64})\b/gi, "[redacted]")
+  .replace(/\b(api[_ -]?key|secret|password|token)\s*[:=]\s*([^\s,;]+)/gi, "$1=[redacted]")
+  .replace(/[\u0000-\u001f\u007f]/g, " ")
+  .slice(0, 300);
 
 class ApiError extends Error {
   constructor(status, message) {
@@ -96,7 +104,7 @@ const roomStatus = (room, role) => ({
   expires_at: room.expiresAt.toISOString(),
 });
 
-const createCloudinaryStorage = (cloudinary) => ({
+const createCloudinaryStorage = (cloudinary, fetchImpl = fetch) => ({
   upload(dataUrl, publicId) {
     const match = dataUrl.match(PHOTO_DATA_PATTERN);
     if (!match) return Promise.reject(new Error("Invalid JPEG image data."));
@@ -127,9 +135,9 @@ const createCloudinaryStorage = (cloudinary) => ({
       type: "private",
       sign_url: true,
       format: "jpg",
-      version: false,
+      force_version: false,
     });
-    const response = await fetch(url, { signal: AbortSignal.timeout(15000), redirect: "error" });
+    const response = await fetchImpl(url, { signal: AbortSignal.timeout(15000), redirect: "error" });
     if (!response.ok) throw new Error(`Cloudinary photo fetch failed with status ${response.status}.`);
     const contentType = response.headers.get("content-type") || "";
     const declaredLength = Number(response.headers.get("content-length") || 0);
@@ -177,7 +185,7 @@ const createApp = ({
   origins = [],
   roomTtlDays = 30,
   rateLimitMax = 120,
-  logger = EMPTY_LOGGER,
+  logger = console,
 }) => {
   if (!rooms || !storage) throw new TypeError("Room collection and photo storage are required.");
 
@@ -192,8 +200,15 @@ const createApp = ({
     },
     methods: ["GET", "POST", "PUT", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
+    exposedHeaders: ["X-Request-Id"],
     maxAge: 600,
   }));
+  app.use((request, response, next) => {
+    request.requestId = randomUUID();
+    response.set("X-Request-Id", request.requestId);
+    response.set("Cache-Control", "no-store");
+    next();
+  });
   app.use("/api", rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: rateLimitMax,
@@ -202,10 +217,6 @@ const createApp = ({
     message: { error: "Too many requests. Please wait a moment and try again." },
   }));
   app.use(express.json({ limit: "4mb", strict: true, type: "application/json" }));
-  app.use((request, response, next) => {
-    response.set("Cache-Control", "no-store");
-    next();
-  });
 
   const requireRoom = async (request, requestedRoomId = request.params.roomId) => {
     if (!ROOM_ID_PATTERN.test(requestedRoomId || "")) {
@@ -237,9 +248,24 @@ const createApp = ({
       return response.status(400).json({ error: "The request body must be valid JSON." });
     }
     const status = Number.isInteger(error.status) ? error.status : 500;
-    if (status >= 500) logger.error("API request failed:", error);
-    const message = status >= 500 ? "The sharing service is having trouble right now. Please try again." : error.message;
-    return response.status(status).json({ error: message });
+    if (status >= 500) {
+      logger.error("API request failed", {
+        request_id: request.requestId,
+        method: request.method,
+        route: request.route?.path || "unmatched",
+        error: {
+          name: sanitizeErrorMessage(error.name || "Error"),
+          code: error.code === undefined ? undefined : sanitizeErrorMessage(error.code),
+          status: Number.isInteger(error.statusCode) ? error.statusCode : undefined,
+          message: sanitizeErrorMessage(error.message),
+        },
+      });
+    }
+    const message = status >= 500 ? GENERIC_SERVER_ERROR : error.message;
+    return response.status(status).json({
+      error: message,
+      ...(status >= 500 ? { request_id: request.requestId } : {}),
+    });
   };
 
   app.get("/api/health", (request, response) => {

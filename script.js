@@ -168,7 +168,7 @@ const storeRoomSession = () => {
   }
 };
 
-const backendErrorMessage = (message, statusCode) => {
+const backendErrorMessage = (message, statusCode, requestId = "") => {
   if (message.includes("invalid or has expired")) {
     return "This invite is invalid or has expired. Ask your person to send a fresh one.";
   }
@@ -187,7 +187,10 @@ const backendErrorMessage = (message, statusCode) => {
       : "This private invite could not be verified. Ask your person to send a fresh link.";
   }
   if (statusCode >= 500) {
-    return "The sharing service is having trouble right now. Your photos are still on this device; please try again.";
+    const reference = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)
+      ? ` Reference: ${requestId}.`
+      : "";
+    return `The sharing service is having trouble right now. Your photos are still on this device; please try again.${reference}`;
   }
   return "Couldn’t reach the shared strip. Check your connection and try again.";
 };
@@ -225,7 +228,8 @@ const backendRequest = async (path, { method = "GET", token, body } = {}) => {
   }
   if (!response.ok) {
     const message = String(responseBody?.error || responseBody?.message || "");
-    throw new Error(backendErrorMessage(message, response.status));
+    const requestId = response.headers.get("X-Request-Id") || responseBody?.request_id || "";
+    throw new Error(backendErrorMessage(message, response.status, requestId));
   }
   if (!responseBody || typeof responseBody !== "object") {
     throw new Error("The sharing service returned an unexpected response. Please try again.");
