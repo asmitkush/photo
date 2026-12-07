@@ -1,10 +1,12 @@
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
+const { Binary } = require("mongodb");
 const { after, before, test } = require("node:test");
 const { createApp, cleanupExpiredRooms } = require("../server/server");
 
 const clone = (value) => {
-  if (Buffer.isBuffer(value)) return Buffer.from(value);
+  if (Buffer.isBuffer(value)) return new Binary(Buffer.from(value));
+  if (value?._bsontype === "Binary") return new Binary(Buffer.from(value.value()), value.sub_type);
   if (value instanceof Date) return new Date(value);
   if (Array.isArray(value)) return value.map(clone);
   if (value && typeof value === "object") {
@@ -157,9 +159,9 @@ test("owner and invitee can make, retrieve, update, and download the paired halv
   assert.equal(ownerMetadata.has_second_half, false);
 
   const stored = rooms.records.get(roomId);
-  assert.equal(Buffer.isBuffer(stored.ownerTokenHash), true);
-  assert.equal(Buffer.isBuffer(stored.partnerTokenHash), true);
-  assert.equal(stored.ownerTokenHash.toString("hex").includes(tokens.owner), false);
+  assert.equal(stored.ownerTokenHash?._bsontype, "Binary");
+  assert.equal(stored.partnerTokenHash?._bsontype, "Binary");
+  assert.equal(stored.ownerTokenHash.value().toString("hex").includes(tokens.owner), false);
   assert.equal(JSON.stringify(ownerMetadata).includes(tokens.owner), false);
   assert.equal(JSON.stringify(ownerMetadata).includes("cloudinary"), false);
 

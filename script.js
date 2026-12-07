@@ -20,6 +20,8 @@ const progressCount = document.querySelector("#progress-count");
 const countdownDisplay = document.querySelector("#countdown");
 const resultSection = document.querySelector("#result-section");
 const roomNotice = document.querySelector("#room-notice");
+const backendStatus = document.querySelector("#backend-status");
+const backendRetryButton = document.querySelector("#backend-retry-button");
 const createSharedButton = document.querySelector("#create-shared-button");
 const inviteButton = document.querySelector("#invite-button");
 const retrySyncButton = document.querySelector("#retry-sync-button");
@@ -37,6 +39,10 @@ let pollingTimer = null;
 let pollInFlight = false;
 let syncPending = false;
 let isJoiningRoom = false;
+let backendReady = false;
+let backendWakePromise = null;
+let pendingRoomActivation = false;
+let pendingRoomIsInvite = false;
 
 const backendConfig = window.OTHER_HALF_BACKEND || {};
 const configuredApiBaseUrl = String(backendConfig.apiBaseUrl || "").replace(/\/+$/, "");
@@ -58,6 +64,73 @@ const setShareStatus = (message) => {
 const setRoomNotice = (message) => {
   roomNotice.textContent = message;
   roomNotice.hidden = !message;
+};
+
+const setBackendStatus = (message, { canRetry = false, isReady = false } = {}) => {
+  backendStatus.textContent = message;
+  backendStatus.classList.toggle("is-ready", isReady);
+  backendStatus.hidden = !message;
+  backendRetryButton.hidden = !canRetry;
+};
+
+const requestBackendHealth = async () => {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 90000);
+  try {
+    const response = await fetch(`${configuredApiBaseUrl}/health`, {
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`Health check returned ${response.status}.`);
+    const result = await response.json();
+    if (result.status !== "ok") throw new Error("The sharing service is still starting.");
+  } finally {
+    window.clearTimeout(timeout);
+  }
+};
+
+const wakeSharingService = async ({ force = false } = {}) => {
+  if (!backendConfigured) {
+    throw new Error("Online sharing needs a deployed Express API. Follow SHARING_SETUP.md and set backend-config.js first.");
+  }
+  if (backendReady) return;
+  if (backendWakePromise) return backendWakePromise;
+
+  const retryDelays = force ? [0] : [0, 4000];
+  const attempt = (async () => {
+    setBackendStatus(
+      "Waking the sharing service. After a quiet spell, the first response can take a couple of minutes; your photos stay on this device while it starts.",
+    );
+    for (let index = 0; index < retryDelays.length; index += 1) {
+      if (retryDelays[index]) {
+        await new Promise((resolve) => window.setTimeout(resolve, retryDelays[index]));
+      }
+      try {
+        await requestBackendHealth();
+        backendReady = true;
+        setBackendStatus("Sharing service is awake and ready.", {
+          isReady: true,
+        });
+        return;
+      } catch {
+        if (index === retryDelays.length - 1) {
+          setBackendStatus(
+            "The sharing service hasn’t woken yet. It may still be starting—retry in a moment. Your photos remain on this device.",
+            { canRetry: true },
+          );
+        }
+      }
+    }
+    const error = new Error("The sharing service is still waking. Tap “retry connection” in a moment.");
+    error.code = "BACKEND_WAKE_FAILED";
+    throw error;
+  })();
+  backendWakePromise = attempt;
+  try {
+    await attempt;
+  } finally {
+    if (backendWakePromise === attempt) backendWakePromise = null;
+  }
 };
 
 const readStoredRoom = (roomId, preferredRole = null) => {
@@ -123,6 +196,7 @@ const backendRequest = async (path, { method = "GET", token, body } = {}) => {
   if (!backendConfigured) {
     throw new Error("Online sharing needs a deployed Express API. Follow SHARING_SETUP.md and set backend-config.js first.");
   }
+  await wakeSharingService();
   let response;
   try {
     const headers = {};
@@ -456,7 +530,7 @@ const startRoomPolling = () => {
     } finally {
       pollInFlight = false;
     }
-  }, 15000);
+  }, 60000);
 };
 
 const createRandomToken = () => {
@@ -521,6 +595,8 @@ const activateRoom = async ({ isInvite }) => {
     document.querySelector("#booth-title").innerHTML = "Add your<br />four poses.";
   }
   startRoomPolling();
+  pendingRoomActivation = false;
+  setBackendStatus("Sharing service is awake and ready.", { isReady: true });
 };
 
 const initializeRoom = async () => {
@@ -566,16 +642,38 @@ const initializeRoom = async () => {
     role: storedSession?.role || null,
     inviteToken: storedSession?.inviteToken || null,
   };
+  pendingRoomActivation = true;
+  pendingRoomIsInvite = Boolean(urlRoomId);
   try {
     await activateRoom({ isInvite: Boolean(urlRoomId) });
     setRoomNotice("");
   } catch (error) {
-    sharedSession = null;
     setShareStatus(error.message);
     setRoomNotice(error.message);
-    if (urlRoomId && (url.hash || url.search)) {
-      window.history.replaceState(null, "", window.location.pathname);
+    if (error.code !== "BACKEND_WAKE_FAILED") {
+      pendingRoomActivation = false;
+      sharedSession = null;
+      if (urlRoomId && (url.hash || url.search)) {
+        window.history.replaceState(null, "", window.location.pathname);
+      }
     }
+  }
+};
+
+const retryBackendConnection = async () => {
+  backendRetryButton.disabled = true;
+  try {
+    await wakeSharingService({ force: true });
+    if (pendingRoomActivation && sharedSession) {
+      await activateRoom({ isInvite: pendingRoomIsInvite });
+      setRoomNotice("");
+      setShareStatus("");
+    }
+  } catch (error) {
+    setShareStatus(error.message);
+    if (pendingRoomActivation) setRoomNotice(error.message);
+  } finally {
+    backendRetryButton.disabled = false;
   }
 };
 
@@ -906,6 +1004,7 @@ document.querySelector("#your-name").addEventListener("input", () => {
 });
 downloadButton.addEventListener("click", downloadStrip);
 inviteButton.addEventListener("click", copyInvite);
+backendRetryButton.addEventListener("click", retryBackendConnection);
 createSharedButton.addEventListener("click", createSharedRoom);
 retrySyncButton.addEventListener("click", retrySharedSync);
 document.querySelector("#retake-button").addEventListener("click", resetBooth);
@@ -916,7 +1015,7 @@ document.querySelector("#timer-select").addEventListener("change", () => {
 });
 
 document.addEventListener("visibilitychange", async () => {
-  if (document.visibilityState !== "visible" || !sharedSession || pollInFlight) return;
+  if (document.visibilityState !== "visible" || !sharedSession || pendingRoomActivation || pollInFlight) return;
   pollInFlight = true;
   try {
     const status = await backendRequest(`/rooms/${encodeURIComponent(sharedSession.roomId)}/status`, {
@@ -932,4 +1031,5 @@ document.addEventListener("visibilitychange", async () => {
 
 updateProgress();
 updateSharingControls();
+void wakeSharingService().catch(() => {});
 initializeRoom();

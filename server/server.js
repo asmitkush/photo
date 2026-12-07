@@ -22,9 +22,14 @@ class ApiError extends Error {
 const tokenDigest = (token) => createHash("sha256").update(token, "utf8").digest();
 
 const tokenMatches = (token, hash) => {
-  if (!TOKEN_PATTERN.test(token || "") || !Buffer.isBuffer(hash)) return false;
+  const storedHash = Buffer.isBuffer(hash)
+    ? hash
+    : hash?._bsontype === "Binary" && typeof hash.value === "function"
+      ? hash.value()
+      : null;
+  if (!TOKEN_PATTERN.test(token || "") || !Buffer.isBuffer(storedHash)) return false;
   const received = tokenDigest(token);
-  return received.length === hash.length && timingSafeEqual(received, hash);
+  return received.length === storedHash.length && timingSafeEqual(received, storedHash);
 };
 
 const normalizeName = (name) => {

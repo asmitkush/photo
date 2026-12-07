@@ -58,6 +58,7 @@ cloudinary.config({
 const mongo = new MongoClient(process.env.MONGODB_URI, {
   serverSelectionTimeoutMS: 10000,
   appName: "other-half-photo-booth",
+  promoteBuffers: true,
 });
 
 const shutdown = async (server) => {

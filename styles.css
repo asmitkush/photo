@@ -55,6 +55,11 @@ h1 { margin-bottom: 22px; font-size: clamp(4.5rem, 9.5vw, 8.7rem); line-height: 
 .text-link { border-bottom: 1px solid var(--line); padding-bottom: 5px; color: var(--soft-ink); font-size: .72rem; }
 .privacy-note { margin: 21px 0 0; color: var(--muted); font-size: .65rem; letter-spacing: .025em; }
 .privacy-note span { margin-right: 4px; color: var(--coral); }
+.backend-status-wrap { display: flex; align-items: start; flex-wrap: wrap; gap: 8px 12px; margin-top: 9px; }
+.backend-status { max-width: 470px; margin: 0; color: var(--muted); font-size: .64rem; line-height: 1.55; }
+.backend-status.is-ready { color: #647d67; }
+.backend-retry-button { min-height: 36px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 99px; background: transparent; color: var(--soft-ink); cursor: pointer; font-size: .64rem; font-weight: 700; }
+.backend-retry-button:disabled { cursor: wait; opacity: .6; }
 .hero-visual { position: relative; display: grid; min-height: 455px; place-items: center; }
 .hero-visual::before { position: absolute; width: 350px; height: 350px; border-radius: 50%; background: #f0dfc7; content: ""; }
 .photo-strip { position: relative; width: 216px; padding: 13px 13px 10px; background: #fffefa; box-shadow: 0 22px 50px rgba(58, 49, 37, .15); }

@@ -45,6 +45,8 @@ Start the API with `npm start`. It connects to Atlas, creates its MongoDB indexe
 
 For local development, start `npm start` and serve the frontend from `http://localhost:5500` or `http://127.0.0.1:5500` (for example with an editor's live-server extension), then add that exact origin to `FRONTEND_ORIGINS`.
 
+The frontend checks `/api/health` when opened and makes one bounded automatic retry if needed. On Render's free tier, a sleeping service may take a couple of minutes to wake; the page shows a startup message and offers a manual retry if it is still unavailable. Invite links remain in the address bar during a startup failure so they can be retried. The site does not send periodic health keepalives; while a shared room is open and visible, it polls room status once per minute so both participants can see updates.
+
 ## 4. Share a strip
 
 The first person takes four photos and chooses **create our shared strip**. The API saves their images privately and returns a unique invite. Use the share sheet or copy the link. The other person opens it, contributes four photos, and submits their half. Both browser sessions check for updates, display the same four rows with both participants side by side, and download the same combined PNG.
