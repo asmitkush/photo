@@ -25,7 +25,10 @@
       </a>
       <a class="header-link" href="#how-it-works">how it works <span aria-hidden="true">↘</span></a>
     </header>
-    <p class="room-notice page-width" id="room-notice" role="status" hidden></p>
+    <p class="room-notice page-width" id="room-notice" role="status" hidden>
+      <span id="room-notice-text"></span>
+      <button class="room-notice-action" id="room-notice-action" type="button" hidden>forget saved room &amp; start fresh</button>
+    </p>
 
     <main id="top">
       <section class="hero page-width" aria-labelledby="hero-title">
@@ -142,7 +145,7 @@
 
             <aside class="pose-card">
               <div class="pose-card-heading">
-                <span>YOUR PHOTO STRIP</span>
+                <span id="progress-heading">YOUR PHOTO STRIP</span>
                 <span id="progress-count">0 / 4</span>
               </div>
               <div class="pose-progress" id="pose-progress" aria-live="polite"></div>

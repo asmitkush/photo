@@ -20,6 +20,8 @@ const progressCount = document.querySelector("#progress-count");
 const countdownDisplay = document.querySelector("#countdown");
 const resultSection = document.querySelector("#result-section");
 const roomNotice = document.querySelector("#room-notice");
+const roomNoticeText = document.querySelector("#room-notice-text");
+const roomNoticeAction = document.querySelector("#room-notice-action");
 const backendStatus = document.querySelector("#backend-status");
 const backendRetryButton = document.querySelector("#backend-retry-button");
 const createSharedButton = document.querySelector("#create-shared-button");
@@ -43,6 +45,7 @@ let backendReady = false;
 let backendWakePromise = null;
 let pendingRoomActivation = false;
 let pendingRoomIsInvite = false;
+let savedRoomForRecovery = null;
 
 const backendConfig = window.OTHER_HALF_BACKEND || {};
 const configuredApiBaseUrl = String(backendConfig.apiBaseUrl || "").replace(/\/+$/, "");
@@ -62,8 +65,9 @@ const setShareStatus = (message) => {
 };
 
 const setRoomNotice = (message) => {
-  roomNotice.textContent = message;
+  roomNoticeText.textContent = message;
   roomNotice.hidden = !message;
+  roomNoticeAction.hidden = !message || !savedRoomForRecovery;
 };
 
 const setBackendStatus = (message, { canRetry = false, isReady = false } = {}) => {
@@ -143,6 +147,22 @@ const readStoredRoom = (roomId, preferredRole = null) => {
     return null;
   } catch {
     return null;
+  }
+};
+
+const clearStoredRoom = (roomId) => {
+  try {
+    ["owner", "partner"].forEach((role) => localStorage.removeItem(`${ROOM_STORAGE_PREFIX}${roomId}:${role}`));
+    const storedLastRoom = localStorage.getItem(LAST_ROOM_STORAGE_KEY);
+    let lastRoom = null;
+    try {
+      lastRoom = JSON.parse(storedLastRoom || "null");
+    } catch {
+      lastRoom = { roomId: storedLastRoom };
+    }
+    if (lastRoom?.roomId === roomId) localStorage.removeItem(LAST_ROOM_STORAGE_KEY);
+  } catch {
+    return;
   }
 };
 
@@ -229,7 +249,9 @@ const backendRequest = async (path, { method = "GET", token, body } = {}) => {
   if (!response.ok) {
     const message = String(responseBody?.error || responseBody?.message || "");
     const requestId = response.headers.get("X-Request-Id") || responseBody?.request_id || "";
-    throw new Error(backendErrorMessage(message, response.status, requestId));
+    const error = new Error(backendErrorMessage(message, response.status, requestId));
+    error.statusCode = response.status;
+    throw error;
   }
   if (!responseBody || typeof responseBody !== "object") {
     throw new Error("The sharing service returned an unexpected response. Please try again.");
@@ -312,22 +334,55 @@ const compressImage = (image) => {
 const updateProgress = () => {
   progressCount.textContent = `${photos.length} / ${poses.length}`;
   poseProgress.replaceChildren();
+  const isShared = Boolean(sharedSession && roomData);
+  const otherHalf = isShared
+    ? sharedSession.role === "owner" ? roomData.second_half : roomData.first_half
+    : null;
+  const progressHeading = document.querySelector("#progress-heading");
+  if (progressHeading) {
+    progressHeading.textContent = isShared ? "ME + YOU" : "YOUR PHOTO STRIP";
+  }
 
   poses.forEach((pose, index) => {
+    const ownPhoto = photos[index];
+    const otherPhoto = otherHalf?.[index];
     const shot = document.createElement("div");
-    shot.className = `pose-progress-item${photos[index] ? " is-done" : ""}${index === currentPose && photos.length < poses.length ? " is-current" : ""}`;
-    if (photos[index]) {
+    shot.className = `pose-progress-item${ownPhoto ? " is-done" : ""}${index === currentPose && photos.length < poses.length ? " is-current" : ""}${isShared ? " is-paired" : ""}`;
+    if (isShared) {
+      const poseLabel = document.createElement("span");
+      poseLabel.className = "pose-progress-pose-label";
+      poseLabel.textContent = `${String(index + 1).padStart(2, "0")} · ${pose.name}`;
+      shot.append(poseLabel);
+      const pair = document.createElement("div");
+      pair.className = "pose-progress-pair";
+      [
+        { source: ownPhoto, name: "Me", isOwn: true },
+        { source: otherPhoto, name: "You", isOwn: false },
+      ].forEach(({ source, name, isOwn }) => {
+        const frame = document.createElement("div");
+        frame.className = `pose-progress-frame${source ? " has-photo" : " is-waiting"}`;
+        if (source) {
+          const thumbnail = document.createElement("img");
+          thumbnail.src = source;
+          thumbnail.alt = `${name}, ${pose.name.toLowerCase()} photo`;
+          frame.append(thumbnail);
+        } else {
+          const waiting = document.createElement("span");
+          waiting.textContent = isOwn ? "your pose" : "waiting";
+          frame.append(waiting);
+        }
+        const nameTag = document.createElement("span");
+        nameTag.className = "pose-progress-name";
+        nameTag.textContent = name;
+        frame.append(nameTag);
+        pair.append(frame);
+      });
+      shot.append(pair);
+    } else if (ownPhoto) {
       const thumbnail = document.createElement("img");
-      thumbnail.src = photos[index];
+      thumbnail.src = ownPhoto;
       thumbnail.alt = `Your ${pose.name.toLowerCase()} photo`;
       shot.append(thumbnail);
-      const retake = document.createElement("button");
-      retake.type = "button";
-      retake.className = "retake-shot";
-      retake.textContent = "retake";
-      retake.setAttribute("aria-label", `Retake ${pose.name.toLowerCase()} photo`);
-      retake.addEventListener("click", () => retakeFrom(index));
-      shot.append(retake);
     } else {
       const number = document.createElement("span");
       number.className = "progress-number";
@@ -336,6 +391,15 @@ const updateProgress = () => {
       label.className = "progress-label";
       label.textContent = pose.name;
       shot.append(number, label);
+    }
+    if (ownPhoto) {
+      const retake = document.createElement("button");
+      retake.type = "button";
+      retake.className = "retake-shot";
+      retake.textContent = "retake";
+      retake.setAttribute("aria-label", `Retake ${pose.name.toLowerCase()} photo`);
+      retake.addEventListener("click", () => retakeFrom(index));
+      shot.append(retake);
     }
     poseProgress.append(shot);
   });
@@ -506,6 +570,7 @@ const loadRoomData = async () => {
   data.first_half = firstHalf;
   data.second_half = secondHalf;
   updateRoomData(data);
+  updateProgress();
   return data;
 };
 
@@ -600,6 +665,7 @@ const activateRoom = async ({ isInvite }) => {
   }
   startRoomPolling();
   pendingRoomActivation = false;
+  savedRoomForRecovery = null;
   setBackendStatus("Sharing service is awake and ready.", { isReady: true });
 };
 
@@ -625,7 +691,12 @@ const initializeRoom = async () => {
   const roomId = urlRoomId || lastSession?.roomId;
   if (!roomId) return;
   if (!/^[0-9a-f-]{36}$/i.test(roomId)) {
-    setRoomNotice("This invite link doesn’t look right. Ask your person to send it again.");
+    if (urlRoomId) {
+      setRoomNotice("This invite link doesn’t look right. Ask your person to send it again.");
+    } else {
+      clearStoredRoom(roomId);
+      setRoomNotice("Your saved shared strip couldn’t be restored. You can start a fresh strip whenever you’re ready.");
+    }
     return;
   }
   if (!backendConfigured) {
@@ -636,7 +707,12 @@ const initializeRoom = async () => {
   const storedSession = readStoredRoom(roomId, urlRoomId ? null : lastSession?.role);
   const token = keyMatch?.[1] || storedSession?.token;
   if (!token || !/^[0-9a-f]{64}$/i.test(token)) {
-    setRoomNotice("This private invite is missing its key. Ask your person to send the invite link again.");
+    if (urlRoomId) {
+      setRoomNotice("This private invite is missing its key. Ask your person to send the invite link again.");
+    } else {
+      clearStoredRoom(roomId);
+      setRoomNotice("Your saved shared strip couldn’t be restored. You can start a fresh strip whenever you’re ready.");
+    }
     return;
   }
 
@@ -652,8 +728,16 @@ const initializeRoom = async () => {
     await activateRoom({ isInvite: Boolean(urlRoomId) });
     setRoomNotice("");
   } catch (error) {
-    setShareStatus(error.message);
-    setRoomNotice(error.message);
+    if (urlRoomId) {
+      setShareStatus(error.message);
+      setRoomNotice(error.message);
+    } else if (error.statusCode === 401 || error.statusCode === 403 || error.statusCode === 410) {
+      clearStoredRoom(roomId);
+      setRoomNotice("Your saved shared strip has expired or is no longer available. You can start a fresh strip whenever you’re ready.");
+    } else {
+      savedRoomForRecovery = { roomId, role: storedSession?.role };
+      setRoomNotice(`We couldn’t reconnect to your saved shared strip. You can still start a fresh strip. ${error.message}`);
+    }
     if (error.code !== "BACKEND_WAKE_FAILED") {
       pendingRoomActivation = false;
       sharedSession = null;
@@ -662,6 +746,21 @@ const initializeRoom = async () => {
       }
     }
   }
+};
+
+const forgetSavedRoom = () => {
+  if (!savedRoomForRecovery) return;
+  clearStoredRoom(savedRoomForRecovery.roomId);
+  savedRoomForRecovery = null;
+  pendingRoomActivation = false;
+  sharedSession = null;
+  roomData = null;
+  isJoiningRoom = false;
+  if (pollingTimer) window.clearInterval(pollingTimer);
+  pollingTimer = null;
+  setRoomNotice("");
+  setShareStatus("");
+  updateSharingControls();
 };
 
 const retryBackendConnection = async () => {
@@ -1009,6 +1108,7 @@ document.querySelector("#your-name").addEventListener("input", () => {
 downloadButton.addEventListener("click", downloadStrip);
 inviteButton.addEventListener("click", copyInvite);
 backendRetryButton.addEventListener("click", retryBackendConnection);
+roomNoticeAction.addEventListener("click", forgetSavedRoom);
 createSharedButton.addEventListener("click", createSharedRoom);
 retrySyncButton.addEventListener("click", retrySharedSync);
 document.querySelector("#retake-button").addEventListener("click", resetBooth);
