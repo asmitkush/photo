@@ -252,3 +252,23 @@ test("CORS only allows configured frontend origins", async () => {
   const denied = await fetch(`${baseUrl}/health`, { headers: { Origin: "https://untrusted.example" } });
   assert.equal(denied.headers.get("access-control-allow-origin"), null);
 });
+
+test("rate limiting safely uses the client IP forwarded by Render's single proxy", async (context) => {
+  const app = createApp({
+    rooms: new MemoryRooms(),
+    storage: new MemoryPhotoStorage(),
+    rateLimitMax: 1,
+    logger: { error() {}, info() {} },
+  });
+  const proxyServer = app.listen(0, "127.0.0.1");
+  context.after(() => new Promise((resolve) => proxyServer.close(resolve)));
+  await new Promise((resolve) => proxyServer.once("listening", resolve));
+  const proxyBaseUrl = `http://127.0.0.1:${proxyServer.address().port}/api/health`;
+  const requestFrom = (ip) => fetch(proxyBaseUrl, {
+    headers: { "X-Forwarded-For": ip },
+  });
+
+  assert.equal((await requestFrom("198.51.100.10")).status, 200);
+  assert.equal((await requestFrom("198.51.100.11")).status, 200);
+  assert.equal((await requestFrom("198.51.100.10")).status, 429);
+});
